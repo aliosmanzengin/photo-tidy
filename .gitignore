@@ -3,3 +3,17 @@ Payload/
 *.ipa
 *.xcodeproj
 .DS_Store
+
+# Personal data must never be committed
+*.json
+*.jsonl
+*.csv
+*.txt
+*.jpg
+*.jpeg
+*.png
+*.heic
+*.mov
+*.mp4
+*.mobileprovision
+*.p12
