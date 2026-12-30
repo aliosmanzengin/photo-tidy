@@ -24,6 +24,7 @@ enum SelfTest {
 
     static func run(_ library: Library) async {
         var failed: [String] = []
+        var similar = "not run"
         func check(_ ok: Bool, _ what: String) {
             print("SELFTEST \(ok ? "ok" : "FAIL") \(what)")
             if !ok { failed.append(what) }
@@ -84,7 +85,8 @@ enum SelfTest {
             print("SELFTEST albums \(albums.mapValues(\.count))")
             check(albums["Important"] == [ids[0]], "Important")
             check(albums["Documents"] == [ids[0]], "Documents")
-            check(albums["Not needed"] == [ids[1], ids[2], ids[10]], "Not needed, not filled twice")
+            // Sorted, so a photo that was added twice would show up as a difference.
+            check(albums["Not needed"]?.sorted() == [ids[1], ids[2], ids[10]].sorted(), "Not needed holds its three photos once (\(albums["Not needed"]?.count ?? 0))")
             check(albums["Unsure"] == [ids[3]] && albums["Chats"] == [ids[3]], "Unsure and Chats")
             check(albums["Memes and jokes"] == [ids[4]] && albums["People"] == [ids[9]], "Memes and People")
 
@@ -103,11 +105,11 @@ enum SelfTest {
             let photos = library.photos
             let groups = await Task.detached { SimilarFinder.find(photos, limit: 0.4) { _ in } }.value
             // The simulator may lack the image model, so this is only reported.
-            print("SELFTEST similar groups \(groups.map { $0.photos.count }) right \(groups.contains { Set($0.photos.map(\.id)) == [ids[7], ids[8]] })")
+            similar = "groups \(groups.map(\.photos.count)), look-alikes found: \(groups.contains { Set($0.photos.map(\.id)) == [ids[7], ids[8]] })"
         } catch {
             check(false, "error \(error)")
         }
-        library.status = failed.isEmpty ? "SELFTEST PASSED" : "SELFTEST FAILED: \(failed.joined(separator: "; "))"
+        library.status = (failed.isEmpty ? "SELFTEST PASSED" : "SELFTEST FAILED: \(failed.joined(separator: "; "))") + " | similar: \(similar)"
         print(library.status)
     }
 

@@ -2,14 +2,15 @@ import XCTest
 
 final class FlowTests: XCTestCase {
     func testFakePhotos() {
-        continueAfterFailure = false
+        continueAfterFailure = true
         let app = XCUIApplication()
         app.launchArguments = ["-selftest"]
         app.launch()
 
         let result = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'SELFTEST '")).firstMatch
         if !result.waitForExistence(timeout: 180) { XCTFail("no result: \(app.debugDescription)") }
-        XCTAssertEqual(result.label, "SELFTEST PASSED")
+        print("UITEST \(result.label)")
+        XCTAssertTrue(result.label.hasPrefix("SELFTEST PASSED"), result.label)
 
         // Swipe: keep the only photo, then undo.
         app.swipeUp()
