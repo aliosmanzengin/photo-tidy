@@ -16,9 +16,40 @@ struct ListItem: Codable, Equatable {
     let importance: Importance
 }
 
+/// Every file that has a checked copy on the PC, labelled or not.
+struct CopiedFile: Codable, Equatable {
+    let name: String
+    let size: Int64
+}
+
 struct PhotoList: Codable {
     let version: Int
     let items: [ListItem]
+    let copied: [CopiedFile]
+}
+
+/// Answers whether the PC has a copy with the same name and exact size.
+struct Copies {
+    private var keys = Set<String>()
+    init(_ files: [CopiedFile]) { for f in files { keys.insert(Self.key(f.name, f.size)) } }
+    private static func key(_ name: String, _ size: Int64) -> String { "\(name.uppercased())|\(size)" }
+    func has(name: String, size: Int64) -> Bool { size > 0 && keys.contains(Self.key(name, size)) }
+}
+
+/// Splits photos, given in order of time, into runs of look-alikes.
+enum Similar {
+    static func groups<T>(_ sorted: [T], close: (T, T) -> Bool) -> [[T]] {
+        var result: [[T]] = [], run: [T] = []
+        for x in sorted {
+            if let last = run.last, !close(last, x) {
+                if run.count > 1 { result.append(run) }
+                run = []
+            }
+            run.append(x)
+        }
+        if run.count > 1 { result.append(run) }
+        return result
+    }
 }
 
 /// Finds the label for a photo. A photo matches only if both its file name and
@@ -29,8 +60,6 @@ struct Matcher {
     init(_ items: [ListItem]) {
         for item in items { byName[item.name.uppercased(), default: []].append(item) }
     }
-
-    func knows(name: String) -> Bool { byName[name.uppercased()] != nil }
 
     func match(name: String, size: Int64) -> ListItem? {
         guard size > 0 else { return nil }

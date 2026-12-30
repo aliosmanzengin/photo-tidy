@@ -10,7 +10,8 @@ let json = """
  {"name":"IMG_1.PNG","size":10,"type":"chat","importance":"unsure"},
  {"name":"IMG_1.PNG","size":20,"type":"meme_or_joke","importance":"not_needed"},
  {"name":"IMG_2.PNG","size":30,"type":"shopping","importance":"not_needed"},
- {"name":"IMG_2.PNG","size":30,"type":"document_or_form","importance":"important"}]}
+ {"name":"IMG_2.PNG","size":30,"type":"document_or_form","importance":"important"}],
+ "copied":[{"name":"IMG_1.PNG","size":10}]}
 """
 let list = try JSONDecoder().decode(PhotoList.self, from: Data(json.utf8))
 let m = Matcher(list.items)
@@ -29,4 +30,10 @@ for type in ["people", "document_or_form", "receipt_or_payment"] {
     let item = ListItem(name: "A.JPG", size: 1, type: type, importance: .notNeeded)
     check(!Albums.isJunk(item) && !Albums.names(for: item, kept: false).contains("Not needed"), "\(type) is never junk")
 }
+let copies = Copies(list.copied)
+check(copies.has(name: "img_1.png", size: 10), "a copied file is known")
+check(!copies.has(name: "IMG_1.PNG", size: 20) && !copies.has(name: "IMG_1.PNG", size: 0), "another size is not a copy")
+let near: (Int, Int) -> Bool = { $1 - $0 <= 1 }
+check(Similar.groups([1, 2, 3, 7, 9, 10], close: near) == [[1, 2, 3], [9, 10]], "look-alikes are grouped, singles are not")
+check(Similar.groups([Int](), close: near).isEmpty, "no photos, no groups")
 print("All checks passed")

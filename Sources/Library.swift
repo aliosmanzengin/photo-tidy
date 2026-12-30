@@ -1,32 +1,87 @@
 import Photos
 import SwiftUI
 
-struct Found: Identifiable {
+/// One photo or video on this iPhone, with what the PC knows about it.
+struct Photo: Identifiable {
     let asset: PHAsset
-    let item: ListItem
+    let size: Int64
+    let label: ListItem?
+    let onPC: Bool
+    let edited: Bool
     var id: String { asset.localIdentifier }
+
+    /// Only an unedited photo with an identical copy on the PC can be deleted here.
+    var canDelete: Bool { onPC && !edited && !asset.isFavorite }
+    var whyNot: String? {
+        asset.isFavorite ? "favourite" : edited ? "edited" : onPC ? nil : "not on PC"
+    }
 }
+
+extension Collection where Element == Photo {
+    var bytes: Int64 { reduce(0) { $0 + $1.size } }
+}
+
+func fileSize(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
 
 @MainActor
 final class Library: ObservableObject {
     @Published var status = "Load the list from your PC to start."
     @Published var busy = false
-    @Published var found: [Found] = []
+    @Published var photos: [Photo] = []
+    /// Kept photos of "Not needed", and photos that were swiped to keep.
     @Published private(set) var kept: Set<String>
+    /// Photos that the person marked for deletion. Nothing is deleted until Delete is tapped.
+    @Published private(set) var marked: Set<String>
+    @Published private(set) var freed: Int64
 
-    private let keptKey = "keptPhotos"
+    private let store = UserDefaults.standard
 
-    init() { kept = Set(UserDefaults.standard.stringArray(forKey: keptKey) ?? []) }
+    init() {
+        kept = Set(store.stringArray(forKey: "keptPhotos") ?? [])
+        marked = Set(store.stringArray(forKey: "markedPhotos") ?? [])
+        freed = Int64(store.integer(forKey: "freedBytes"))
+    }
 
-    var notNeeded: [Found] { found.filter { Albums.isJunk($0.item) } }
-    var toDelete: [Found] { notNeeded.filter { !kept.contains($0.id) && !$0.asset.isFavorite } }
+    var labelled: [Photo] { photos.filter { $0.label != nil } }
+    var notNeeded: [Photo] { photos.filter { $0.label.map(Albums.isJunk) ?? false } }
+    var junkToDelete: [Photo] { notNeeded.filter { !kept.contains($0.id) && $0.canDelete } }
+    var markedToDelete: [Photo] { photos.filter { marked.contains($0.id) && $0.canDelete } }
+    var toSwipe: [Photo] {
+        photos.filter { $0.label?.importance == .unsure && !kept.contains($0.id) && !marked.contains($0.id) }
+    }
+    var freeSpace: Int64 {
+        let values = try? URL.homeDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+        return values?.volumeAvailableCapacityForImportantUsage ?? 0
+    }
+
+    private func save() {
+        store.set(Array(kept), forKey: "keptPhotos")
+        store.set(Array(marked), forKey: "markedPhotos")
+        store.set(Int(freed), forKey: "freedBytes")
+    }
 
     func toggleKeep(_ id: String) {
         if kept.remove(id) == nil { kept.insert(id) }
-        UserDefaults.standard.set(Array(kept), forKey: keptKey)
+        save()
     }
 
-    // MARK: Load the list and find its photos
+    func setMark(_ photo: Photo, _ on: Bool) {
+        if on && photo.canDelete { marked.insert(photo.id) } else { marked.remove(photo.id) }
+        save()
+    }
+
+    func swipe(_ photo: Photo, keep: Bool) {
+        if keep || !photo.canDelete { kept.insert(photo.id) } else { marked.insert(photo.id) }
+        save()
+    }
+
+    func undoSwipe(_ photo: Photo) {
+        kept.remove(photo.id)
+        marked.remove(photo.id)
+        save()
+    }
+
+    // MARK: Load the list and read the library
 
     func load(_ url: URL) async {
         busy = true
@@ -39,43 +94,49 @@ final class Library: ObservableObject {
             let opened = url.startAccessingSecurityScopedResource()
             defer { if opened { url.stopAccessingSecurityScopedResource() } }
             let list = try JSONDecoder().decode(PhotoList.self, from: Data(contentsOf: url))
-            guard list.version == 1 else {
+            guard list.version == 2 else {
                 status = "This list is for another version of the app."
                 return
             }
-            status = "Looking for \(list.items.count) photos…"
-            found = await Task.detached(priority: .userInitiated) { Self.find(list.items) }.value
-            status = "Found \(found.count) of \(list.items.count) photos on this iPhone. "
-                + "The others were deleted or changed, and are left alone."
+            status = "Reading your photos… this can take a minute."
+            photos = await Task.detached(priority: .userInitiated) { Self.scan(list) }.value
+            let onPC = photos.filter(\.onPC).count
+            let unread = photos.filter { $0.size == 0 }.count
+            status = "\(photos.count) photos and videos. \(onPC) have a copy on the PC. "
+                + "Found \(labelled.count) of the \(list.items.count) sorted ones."
+                + (unread > 0 ? " The size of \(unread) could not be read." : "")
         } catch {
             status = "The list could not be read: \(error.localizedDescription)"
         }
     }
 
-    nonisolated private static func find(_ items: [ListItem]) -> [Found] {
-        let matcher = Matcher(items)
+    nonisolated private static func scan(_ list: PhotoList) -> [Photo] {
+        let matcher = Matcher(list.items), copies = Copies(list.copied)
         let options = PHFetchOptions()
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
         options.includeAssetSourceTypes = .typeUserLibrary
-        var result: [Found] = []
-        PHAsset.fetchAssets(with: .image, options: options).enumerateObjects { asset, _, _ in
-            guard let item = label(for: asset, matcher) else { return }
-            result.append(Found(asset: asset, item: item))
+        var result: [Photo] = []
+        PHAsset.fetchAssets(with: options).enumerateObjects { asset, _, _ in
+            autoreleasepool {
+                let resources = PHAssetResource.assetResources(for: asset)
+                guard let original = resources.first(where: { $0.type == .photo || $0.type == .video }) else { return }
+                let size = Self.size(of: original)
+                // The name in the camera folder is the one that the PC sees over the cable.
+                let folderName = asset.responds(to: Selector(("filename"))) ? asset.value(forKey: "filename") as? String : nil
+                let names = [folderName, original.originalFilename].compactMap { $0 }
+                result.append(Photo(
+                    asset: asset, size: size,
+                    label: names.lazy.compactMap { matcher.match(name: $0, size: size) }.first,
+                    onPC: names.contains { copies.has(name: $0, size: size) },
+                    edited: resources.contains { $0.type == .adjustmentData }))
+            }
         }
         return result
     }
 
-    /// The label, only if name and exact size equal the copy on the PC and the photo was not edited.
-    nonisolated private static func label(for asset: PHAsset, _ matcher: Matcher) -> ListItem? {
-        // The name in the camera folder, which is the name that the PC sees over the cable.
-        let folderName = asset.responds(to: Selector(("filename"))) ? asset.value(forKey: "filename") as? String : nil
-        if let folderName, !matcher.knows(name: folderName) { return nil }
-        let resources = PHAssetResource.assetResources(for: asset)
-        guard !resources.contains(where: { $0.type == .adjustmentData }),
-              let original = resources.first(where: { $0.type == .photo }),
-              original.responds(to: Selector(("fileSize"))),
-              let size = original.value(forKey: "fileSize") as? NSNumber else { return nil }
-        return matcher.match(name: folderName ?? original.originalFilename, size: size.int64Value)
+    nonisolated private static func size(of resource: PHAssetResource) -> Int64 {
+        guard resource.responds(to: Selector(("fileSize"))) else { return 0 }
+        return (resource.value(forKey: "fileSize") as? NSNumber)?.int64Value ?? 0
     }
 
     // MARK: Albums
@@ -87,8 +148,9 @@ final class Library: ObservableObject {
         do {
             let folder = try await tidyFolder()
             var wanted: [String: [PHAsset]] = [:]
-            for f in found {
-                for name in Albums.names(for: f.item, kept: kept.contains(f.id)) { wanted[name, default: []].append(f.asset) }
+            for photo in photos {
+                guard let label = photo.label else { continue }
+                for name in Albums.names(for: label, kept: kept.contains(photo.id)) { wanted[name, default: []].append(photo.asset) }
             }
             for (name, assets) in wanted.sorted(by: { $0.key < $1.key }) {
                 status = "Filling “\(name)”…"
@@ -100,12 +162,14 @@ final class Library: ObservableObject {
                     PHAssetCollectionChangeRequest(for: album)?.addAssets(new as NSArray)
                 }
             }
-            // A photo marked Keep leaves the "Not needed" album. It stays in the library.
-            let junk = try await album(Albums.notNeeded, in: folder)
-            let moved = found.filter { kept.contains($0.id) && Albums.isJunk($0.item) }.map(\.asset)
-            if !moved.isEmpty {
+            // A photo marked Keep leaves these two albums. It stays in the library.
+            for name in [Albums.notNeeded, Albums.unsure] {
+                let album = try await self.album(name, in: folder)
+                let inside = Self.ids(in: album)
+                let moved = photos.filter { kept.contains($0.id) && inside.contains($0.id) }.map(\.asset)
+                if moved.isEmpty { continue }
                 try await PHPhotoLibrary.shared().performChanges {
-                    PHAssetCollectionChangeRequest(for: junk)?.removeAssets(moved as NSArray)
+                    PHAssetCollectionChangeRequest(for: album)?.removeAssets(moved as NSArray)
                 }
             }
             status = "Albums are ready. In Photos, open the folder “\(Albums.folder)”."
@@ -158,19 +222,22 @@ final class Library: ObservableObject {
 
     // MARK: Delete
 
-    /// Called only from the Delete button. iOS shows its own confirmation, and
-    /// the photos go to Recently Deleted.
-    func delete(_ approved: [Found]) async {
+    /// The only place that deletes. It is called from a Delete button, iOS asks
+    /// again, and the photos go to Recently Deleted.
+    func delete(_ approved: [Photo]) async {
+        let chosen = approved.filter(\.canDelete)
+        guard !chosen.isEmpty else { return }
         busy = true
         defer { busy = false }
-        let allowed = Set(toDelete.map(\.id))
-        let assets = approved.filter { allowed.contains($0.id) }.map(\.asset)
-        guard !assets.isEmpty else { return }
         do {
+            let assets = chosen.map(\.asset)
             try await PHPhotoLibrary.shared().performChanges { PHAssetChangeRequest.deleteAssets(assets as NSArray) }
-            let gone = Set(assets.map(\.localIdentifier))
-            found.removeAll { gone.contains($0.id) }
-            status = "Moved \(gone.count) photos to Recently Deleted. Space comes back when you empty it."
+            let gone = Set(chosen.map(\.id))
+            photos.removeAll { gone.contains($0.id) }
+            marked.subtract(gone)
+            freed += chosen.bytes
+            save()
+            status = "Moved \(gone.count) items (\(fileSize(chosen.bytes))) to Recently Deleted. The space comes back when you empty it."
         } catch {
             status = "Nothing was deleted."
         }
