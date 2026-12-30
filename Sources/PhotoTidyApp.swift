@@ -52,6 +52,9 @@ struct HomeView: View {
             .fileImporter(isPresented: $picking, allowedContentTypes: [.json]) { result in
                 if case .success(let url) = result { Task { await library.load(url) } }
             }
+            #if DEBUG
+            .task { if CommandLine.arguments.contains("-selftest") { await SelfTest.run(library) } }
+            #endif
         }
     }
 }

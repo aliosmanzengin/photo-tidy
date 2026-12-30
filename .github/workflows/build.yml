@@ -32,3 +32,22 @@ jobs:
           name: PhotoTidy
           path: PhotoTidy.ipa
           retention-days: 7
+  test:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: brew install xcodegen && xcodegen generate
+      - name: Test with fake photos on a simulated iPhone
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if 'iPhone' in x['name']][-1])")
+          xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" > /dev/null
+          xcrun simctl list devices | grep Booted
+          xcodebuild -project PhotoTidy.xcodeproj -scheme PhotoTidy -destination "id=$ID" -derivedDataPath t CODE_SIGN_IDENTITY=- build-for-testing -quiet
+          xcrun simctl install "$ID" t/Build/Products/Debug-iphonesimulator/PhotoTidy.app
+          xcrun simctl privacy "$ID" grant photos app.phototidy.personal
+          xcodebuild -project PhotoTidy.xcodeproj -scheme PhotoTidy -destination "id=$ID" -derivedDataPath t test-without-building

@@ -10,11 +10,12 @@ struct Photo: Identifiable {
     let edited: Bool
     var id: String { asset.localIdentifier }
 
-    /// Only an unedited photo with an identical copy on the PC can be deleted here.
-    var canDelete: Bool { onPC && !edited && !asset.isFavorite }
+    /// Why this photo can't be deleted here, or nil if it can. A burst counts as
+    /// protected, because its other shots can't be compared with the PC.
     var whyNot: String? {
-        asset.isFavorite ? "favourite" : edited ? "edited" : onPC ? nil : "not on PC"
+        asset.isFavorite ? "favourite" : edited ? "edited" : asset.representsBurst ? "burst" : onPC ? nil : "not on PC"
     }
+    var canDelete: Bool { whyNot == nil }
 }
 
 extension Collection where Element == Photo {
@@ -124,17 +125,25 @@ final class Library: ObservableObject {
                 // The name in the camera folder is the one that the PC sees over the cable.
                 let folderName = asset.responds(to: Selector(("filename"))) ? asset.value(forKey: "filename") as? String : nil
                 let names = [folderName, original.originalFilename].compactMap { $0 }
+                // A Live Photo's clip and a RAW file must have a copy too.
+                let partsCopied = resources.filter { $0.type == .pairedVideo || $0.type == .alternatePhoto }.allSatisfy { part in
+                    let ending = (part.originalFilename as NSString).pathExtension
+                    let partNames = [part.originalFilename] + names.map { ($0 as NSString).deletingPathExtension + "." + ending }
+                    let partSize = Self.size(of: part)
+                    return partNames.contains { copies.has(name: $0, size: partSize) }
+                }
                 result.append(Photo(
                     asset: asset, size: size,
-                    label: names.lazy.compactMap { matcher.match(name: $0, size: size) }.first,
-                    onPC: names.contains { copies.has(name: $0, size: size) },
+                    label: names.compactMap { matcher.match(name: $0, size: size) }
+                        .max { $0.importance.caution < $1.importance.caution },
+                    onPC: partsCopied && names.contains { copies.has(name: $0, size: size) },
                     edited: resources.contains { $0.type == .adjustmentData }))
             }
         }
         return result
     }
 
-    nonisolated private static func size(of resource: PHAssetResource) -> Int64 {
+    nonisolated static func size(of resource: PHAssetResource) -> Int64 {
         guard resource.responds(to: Selector(("fileSize"))) else { return 0 }
         return (resource.value(forKey: "fileSize") as? NSNumber)?.int64Value ?? 0
     }
@@ -178,7 +187,7 @@ final class Library: ObservableObject {
         }
     }
 
-    private static func ids(in album: PHAssetCollection) -> Set<String> {
+    static func ids(in album: PHAssetCollection) -> Set<String> {
         var ids = Set<String>()
         PHAsset.fetchAssets(in: album, options: nil).enumerateObjects { a, _, _ in ids.insert(a.localIdentifier) }
         return ids

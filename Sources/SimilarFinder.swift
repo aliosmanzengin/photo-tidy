@@ -44,7 +44,7 @@ final class SimilarFinder: ObservableObject {
         }
     }
 
-    nonisolated private static func find(_ photos: [Photo], limit: Float, report: @escaping (Double) -> Void) -> [SimilarGroup] {
+    nonisolated static func find(_ photos: [Photo], limit: Float, report: @escaping (Double) -> Void) -> [SimilarGroup] {
         let sorted = photos
             .filter { $0.asset.mediaType == .image && !$0.asset.mediaSubtypes.contains(.photoScreenshot) && $0.asset.creationDate != nil }
             .sorted { $0.asset.creationDate! < $1.asset.creationDate! }
