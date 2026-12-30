@@ -1,79 +1,131 @@
 import Photos
 import SwiftUI
+import UniformTypeIdentifiers
 
+/// Photo Tidy works offline: it contains no network code.
 @main
 struct PhotoTidyApp: App {
+    @StateObject private var library = Library()
     var body: some Scene {
-        WindowGroup { TestView() }
+        WindowGroup { HomeView().environmentObject(library) }
     }
 }
 
-/// Test version. It counts photos and can create one album named "Test".
-/// It contains no delete code and no network code.
-struct TestView: View {
-    @State private var status = "Tap the first button to start."
-    @State private var allowed = false
-    @State private var working = false
+struct HomeView: View {
+    @EnvironmentObject var library: Library
+    @State private var picking = false
 
     var body: some View {
         NavigationStack {
             List {
-                Section { Text(status) }
                 Section {
-                    Button("1. Count my photos") { Task { await count() } }
-                    Button("2. Create a \"Test\" album with 5 photos") { Task { await makeAlbum() } }
-                        .disabled(!allowed)
+                    HStack {
+                        if library.busy { ProgressView().padding(.trailing, 6) }
+                        Text(library.status)
+                    }
                 }
-                .disabled(working)
                 Section {
-                    Text("This test version can't delete anything and doesn't use the internet.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                    Button("1. Load the list from the PC") { picking = true }
+                    Button("2. Make the albums") { Task { await library.makeAlbums() } }
+                        .disabled(library.found.isEmpty)
+                    NavigationLink("3. Review “Not needed” (\(library.notNeeded.count))") { ReviewView() }
+                        .disabled(library.notNeeded.isEmpty)
+                }
+                .disabled(library.busy)
+                Section {
+                    Text("Nothing is deleted until you tap Delete and confirm. Edited photos, favourites and photos that aren't on the PC's list are left alone.")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
             }
             .navigationTitle("Photo Tidy")
-        }
-    }
-
-    private func count() async {
-        working = true
-        defer { working = false }
-        let access = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
-        guard access == .authorized else {
-            allowed = false
-            status = "Photo Tidy needs Full Access: Settings → Apps → Photo Tidy → Photos → Full Access."
-            return
-        }
-        let photos = PHAsset.fetchAssets(with: .image, options: nil).count
-        let videos = PHAsset.fetchAssets(with: .video, options: nil).count
-        allowed = true
-        status = "It works. Found \(photos) photos and \(videos) videos."
-    }
-
-    private func makeAlbum() async {
-        working = true
-        defer { working = false }
-
-        let named = PHFetchOptions()
-        named.predicate = NSPredicate(format: "title = %@", "Test")
-        if PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: named).count > 0 {
-            status = "An album named \"Test\" already exists, so nothing was changed."
-            return
-        }
-
-        let newest = PHFetchOptions()
-        newest.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
-        newest.fetchLimit = 5
-        let assets = PHAsset.fetchAssets(with: .image, options: newest)
-        do {
-            try await PHPhotoLibrary.shared().performChanges {
-                PHAssetCollectionChangeRequest
-                    .creationRequestForAssetCollection(withTitle: "Test")
-                    .addAssets(assets)
+            .fileImporter(isPresented: $picking, allowedContentTypes: [.json]) { result in
+                if case .success(let url) = result { Task { await library.load(url) } }
             }
-            status = "Done. Open Photos → Albums and look for \"Test\" with \(assets.count) photos."
-        } catch {
-            status = "The album was not created: \(error.localizedDescription)"
+        }
+    }
+}
+
+struct ReviewView: View {
+    @EnvironmentObject var library: Library
+    @State private var asking = false
+
+    private let columns = [GridItem(.adaptive(minimum: 110), spacing: 3)]
+
+    var body: some View {
+        let chosen = library.toDelete
+        let size = ByteCountFormatter.string(fromByteCount: chosen.reduce(0) { $0 + $1.item.size }, countStyle: .file)
+        ScrollView {
+            Text("Tap a photo to keep it. Press and hold to see it larger.")
+                .font(.footnote).foregroundStyle(.secondary).padding(.horizontal)
+            LazyVGrid(columns: columns, spacing: 3) {
+                ForEach(library.notNeeded) { photo in
+                    let keep = library.kept.contains(photo.id) || photo.asset.isFavorite
+                    Thumbnail(asset: photo.asset, side: 330)
+                        .frame(minWidth: 0, maxWidth: .infinity)
+                        .aspectRatio(0.6, contentMode: .fit)
+                        .clipped()
+                        .overlay { if keep { Color.green.opacity(0.35) } }
+                        .overlay(alignment: .topTrailing) {
+                            if keep {
+                                Image(systemName: "checkmark.circle.fill").font(.title2)
+                                    .foregroundStyle(.white, .green).padding(5)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture { library.toggleKeep(photo.id) }
+                        .contextMenu {
+                            Button(library.kept.contains(photo.id) ? "Don't keep" : "Keep") { library.toggleKeep(photo.id) }
+                        } preview: {
+                            Thumbnail(asset: photo.asset, side: 1400, fit: true).frame(width: 330, height: 640)
+                        }
+                        .accessibilityLabel(keep ? "Photo, keep" : "Photo, not needed")
+                }
+            }
+        }
+        .navigationTitle("Not needed")
+        .navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge: .bottom) {
+            Button(role: .destructive) { asking = true } label: {
+                Text(chosen.isEmpty ? "Nothing to delete" : "Delete \(chosen.count) photos (\(size))").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent).controlSize(.large).padding()
+            .disabled(chosen.isEmpty || library.busy)
+        }
+        .alert("Delete \(chosen.count) photos?", isPresented: $asking) {
+            Button("Cancel", role: .cancel) {}
+            Button("Delete", role: .destructive) { Task { await library.delete(chosen) } }
+        } message: {
+            Text("They go to Recently Deleted. The green ones are kept.")
+        }
+    }
+}
+
+struct Thumbnail: View {
+    let asset: PHAsset
+    let side: CGFloat
+    var fit = false
+    @State private var image: UIImage?
+    @State private var request: PHImageRequestID?
+
+    var body: some View {
+        ZStack {
+            Color(.secondarySystemBackground)
+            if let image { Image(uiImage: image).resizable().aspectRatio(contentMode: fit ? .fit : .fill) }
+        }
+        .onAppear {
+            guard image == nil else { return }
+            let options = PHImageRequestOptions()
+            options.deliveryMode = .opportunistic
+            options.isNetworkAccessAllowed = false
+            request = PHImageManager.default().requestImage(
+                for: asset, targetSize: CGSize(width: side, height: side),
+                contentMode: fit ? .aspectFit : .aspectFill, options: options) { result, _ in
+                if let result { image = result }
+            }
+        }
+        .onDisappear {
+            if let request { PHImageManager.default().cancelImageRequest(request) }
+            image = nil
         }
     }
 }

@@ -1,0 +1,26 @@
+import Foundation
+
+func check(_ ok: Bool, _ what: String) {
+    print(ok ? "ok   \(what)" : "FAIL \(what)")
+    if !ok { exit(1) }
+}
+
+let json = """
+{"version":1,"items":[
+ {"name":"IMG_1.PNG","size":10,"type":"chat","importance":"unsure"},
+ {"name":"IMG_1.PNG","size":20,"type":"meme_or_joke","importance":"not_needed"},
+ {"name":"IMG_2.PNG","size":30,"type":"shopping","importance":"not_needed"},
+ {"name":"IMG_2.PNG","size":30,"type":"document_or_form","importance":"important"}]}
+"""
+let list = try JSONDecoder().decode(PhotoList.self, from: Data(json.utf8))
+let m = Matcher(list.items)
+check(m.match(name: "IMG_1.PNG", size: 20)?.importance == .notNeeded, "same name, right size")
+check(m.match(name: "img_1.png", size: 10)?.importance == .unsure, "letter case does not matter")
+check(m.match(name: "IMG_1.PNG", size: 11) == nil, "same name, other size is not a match")
+check(m.match(name: "IMG_9.PNG", size: 10) == nil, "unknown name is not a match")
+check(m.match(name: "IMG_1.PNG", size: 0) == nil, "unknown size is not a match")
+check(m.match(name: "IMG_2.PNG", size: 30)?.importance == .important, "the careful label wins")
+check(Albums.names(for: list.items[1], kept: false) == ["Not needed"], "junk goes only to Not needed")
+check(Albums.names(for: list.items[2], kept: true) == ["Important", "Shopping"], "kept junk becomes Important")
+check(Albums.names(for: list.items[0], kept: false) == ["Unsure", "Chats"], "unsure keeps its type album")
+print("All checks passed")
