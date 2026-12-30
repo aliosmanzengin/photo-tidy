@@ -18,7 +18,7 @@ final class Library: ObservableObject {
 
     init() { kept = Set(UserDefaults.standard.stringArray(forKey: keptKey) ?? []) }
 
-    var notNeeded: [Found] { found.filter { $0.item.importance == .notNeeded } }
+    var notNeeded: [Found] { found.filter { Albums.isJunk($0.item) } }
     var toDelete: [Found] { notNeeded.filter { !kept.contains($0.id) && !$0.asset.isFavorite } }
 
     func toggleKeep(_ id: String) {
@@ -102,7 +102,7 @@ final class Library: ObservableObject {
             }
             // A photo marked Keep leaves the "Not needed" album. It stays in the library.
             let junk = try await album(Albums.notNeeded, in: folder)
-            let moved = found.filter { kept.contains($0.id) && $0.item.importance == .notNeeded }.map(\.asset)
+            let moved = found.filter { kept.contains($0.id) && Albums.isJunk($0.item) }.map(\.asset)
             if !moved.isEmpty {
                 try await PHPhotoLibrary.shared().performChanges {
                     PHAssetCollectionChangeRequest(for: junk)?.removeAssets(moved as NSArray)

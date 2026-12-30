@@ -20,7 +20,9 @@ check(m.match(name: "IMG_1.PNG", size: 11) == nil, "same name, other size is not
 check(m.match(name: "IMG_9.PNG", size: 10) == nil, "unknown name is not a match")
 check(m.match(name: "IMG_1.PNG", size: 0) == nil, "unknown size is not a match")
 check(m.match(name: "IMG_2.PNG", size: 30)?.importance == .important, "the careful label wins")
-check(Albums.names(for: list.items[1], kept: false) == ["Not needed"], "junk goes only to Not needed")
+let shopping = list.items[2], meme = list.items[1]
+check(Albums.names(for: shopping, kept: false) == ["Not needed"], "junk goes only to Not needed")
+check(Albums.names(for: meme, kept: false) == ["Memes and jokes"] && !Albums.isJunk(meme), "memes get an album and are not junk")
 check(Albums.names(for: list.items[2], kept: true) == ["Important", "Shopping"], "kept junk becomes Important")
 check(Albums.names(for: list.items[0], kept: false) == ["Unsure", "Chats"], "unsure keeps its type album")
 print("All checks passed")

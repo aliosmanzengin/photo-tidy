@@ -52,11 +52,18 @@ enum Albums {
         "code_or_login": "Codes and logins", "map_or_address": "Maps and addresses",
         "shopping": "Shopping", "work_or_study": "Work and study",
         "news_or_article": "Articles", "social_media": "Social media",
+        "meme_or_joke": "Memes and jokes", "crypto_or_finance": "Crypto and finance",
+        "recipe_or_food": "Recipes", "fitness_or_health_stats": "Fitness",
+        "language_learning": "Language learning",
     ]
+
+    /// Memes have their own album and are never offered for deletion.
+    static func isJunk(_ item: ListItem) -> Bool { item.importance == .notNeeded && item.type != "meme_or_joke" }
 
     /// Album names for one photo. Type albums hold only photos worth keeping.
     static func names(for item: ListItem, kept: Bool) -> [String] {
-        if item.importance == .notNeeded && !kept { return [notNeeded] }
+        if item.type == "meme_or_joke" && item.importance == .notNeeded { return [types[item.type]!] }
+        if isJunk(item) && !kept { return [notNeeded] }
         let main = item.importance == .unsure && !kept ? unsure : important
         return [main] + (types[item.type].map { [$0] } ?? [])
     }
