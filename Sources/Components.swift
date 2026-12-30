@@ -45,7 +45,10 @@ struct Tile: View {
             .overlay(alignment: .topLeading) { if best { note("Best") } }
             .overlay(alignment: .bottomLeading) { note(photo.whyNot ?? fileSize(photo.size)) }
             .contentShape(Rectangle())
-            .contextMenu {} preview: { Picture(asset: photo.asset, side: 1400, fit: true).frame(width: 330, height: 600) }
+            .contextMenu {
+                // A menu needs at least one entry, or the larger preview does not open.
+                Button("\(photo.date.formatted(date: .abbreviated, time: .shortened)), \(fileSize(photo.size))") {}
+            } preview: { Picture(asset: photo.asset, side: 1400, fit: true).frame(width: 330, height: 600) }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(photo.asset.mediaType == .video ? "Video" : "Photo"), \(fileSize(photo.size))"
                 + (badge == .keep ? ", keep" : badge == .remove ? ", marked to delete" : ""))

@@ -21,7 +21,15 @@ final class SimilarFinder: ObservableObject {
     @Published var searched = false
     private var task: Task<Void, Never>?
 
-    func stop() { task?.cancel() }
+    func stop() {
+        task?.cancel()
+        finish()
+    }
+
+    private func finish() {
+        progress = nil
+        UIApplication.shared.isIdleTimerDisabled = false
+    }
 
     func search(_ photos: [Photo], _ strictness: Strictness) {
         task?.cancel()
@@ -36,9 +44,9 @@ final class SimilarFinder: ObservableObject {
                 }
             }
             let found = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
-            UIApplication.shared.isIdleTimerDisabled = false
-            progress = nil
+            // A stopped search must not touch a newer one.
             if Task.isCancelled { return }
+            finish()
             groups = found
             searched = true
         }
@@ -46,10 +54,10 @@ final class SimilarFinder: ObservableObject {
 
     nonisolated static func find(_ photos: [Photo], limit: Float, report: @escaping (Double) -> Void) -> [SimilarGroup] {
         let sorted = photos
-            .filter { $0.asset.mediaType == .image && !$0.asset.mediaSubtypes.contains(.photoScreenshot) && $0.asset.creationDate != nil }
-            .sorted { $0.asset.creationDate! < $1.asset.creationDate! }
+            .filter { $0.asset.mediaType == .image && !$0.asset.mediaSubtypes.contains(.photoScreenshot) && $0.date != .distantPast }
+            .sorted { $0.date < $1.date }
         // Only photos taken within two minutes of each other are compared.
-        let runs = Similar.groups(sorted) { $1.asset.creationDate!.timeIntervalSince($0.asset.creationDate!) <= 120 }
+        let runs = Similar.groups(sorted) { $1.date.timeIntervalSince($0.date) <= 120 }
         let total = max(1, runs.reduce(0) { $0 + $1.count })
         var done = 0
         var result: [SimilarGroup] = []
@@ -67,7 +75,7 @@ final class SimilarFinder: ObservableObject {
                 done += 1
                 if done % 20 == 0 { report(Double(done) / Double(total)) }
             }
-            let alike = Similar.groups(run) { a, b in
+            let alike = Similar.groups(run, toFirst: true) { a, b in
                 guard let x = prints[a.id], let y = prints[b.id] else { return false }
                 var distance: Float = .greatestFiniteMagnitude
                 do { try x.computeDistance(&distance, to: y) } catch { return false }

@@ -38,10 +38,12 @@ struct Copies {
 
 /// Splits photos, given in order of time, into runs of look-alikes.
 enum Similar {
-    static func groups<T>(_ sorted: [T], close: (T, T) -> Bool) -> [[T]] {
+    /// With `toFirst`, each photo must also be close to the first of its group. That
+    /// stops a long series from joining shots that no longer look alike.
+    static func groups<T>(_ sorted: [T], toFirst: Bool = false, close: (T, T) -> Bool) -> [[T]] {
         var result: [[T]] = [], run: [T] = []
         for x in sorted {
-            if let last = run.last, !close(last, x) {
+            if let first = run.first, let last = run.last, !close(last, x) || (toFirst && !close(first, x)) {
                 if run.count > 1 { result.append(run) }
                 run = []
             }

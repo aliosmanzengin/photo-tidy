@@ -92,6 +92,11 @@ enum SelfTest {
             await library.makeAlbums()
             check(contents()["Not needed"]?.contains(ids[2]) == false && contents()["Important"]?.contains(ids[2]) == true, "a kept photo moves to Important")
             check(library.junkToDelete.map(\.id) == [ids[1]], "a kept photo is not deleted")
+            // A photo that becomes a favourite after the scan is still protected when Delete is tapped.
+            let late = PHAsset.fetchAssets(withLocalIdentifiers: [ids[7]], options: nil).firstObject!
+            try await PHPhotoLibrary.shared().performChanges { PHAssetChangeRequest(for: late).isFavorite = true }
+            await library.delete([photo(8)!])
+            check(photo(8) != nil && library.status.hasPrefix("Nothing was deleted"), "a new favourite is protected at the last moment")
             library.setMark(photo(7)!, true)
             check(library.markedToDelete.isEmpty, "a protected photo can't be marked")
 

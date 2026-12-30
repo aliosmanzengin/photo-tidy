@@ -3,12 +3,13 @@ import SwiftUI
 
 /// One photo or video on this iPhone, with what the PC knows about it.
 struct Photo: Identifiable {
+    let id: String
     let asset: PHAsset
+    let date: Date
     let size: Int64
     let label: ListItem?
     let onPC: Bool
     let edited: Bool
-    var id: String { asset.localIdentifier }
 
     /// Why this photo can't be deleted here, or nil if it can. A burst counts as
     /// protected, because its other shots can't be compared with the PC.
@@ -133,7 +134,7 @@ final class Library: ObservableObject {
                     return partNames.contains { copies.has(name: $0, size: partSize) }
                 }
                 result.append(Photo(
-                    asset: asset, size: size,
+                    id: asset.localIdentifier, asset: asset, date: asset.creationDate ?? .distantPast, size: size,
                     label: names.compactMap { matcher.match(name: $0, size: size) }
                         .max { $0.importance.caution < $1.importance.caution },
                     onPC: partsCopied && names.contains { copies.has(name: $0, size: size) },
@@ -231,11 +232,25 @@ final class Library: ObservableObject {
 
     // MARK: Delete
 
+    /// Looks at each photo again, because it may have been edited or made a favourite since the scan.
+    private static func stillDeletable(_ approved: [Photo]) -> [Photo] {
+        let candidates = approved.filter(\.canDelete)
+        var safe = Set<String>()
+        PHAsset.fetchAssets(withLocalIdentifiers: candidates.map(\.id), options: nil).enumerateObjects { asset, _, _ in
+            let edited = PHAssetResource.assetResources(for: asset).contains { $0.type == .adjustmentData }
+            if !asset.isFavorite && !asset.representsBurst && !edited { safe.insert(asset.localIdentifier) }
+        }
+        return candidates.filter { safe.contains($0.id) }
+    }
+
     /// The only place that deletes. It is called from a Delete button, iOS asks
     /// again, and the photos go to Recently Deleted.
     func delete(_ approved: [Photo]) async {
-        let chosen = approved.filter(\.canDelete)
-        guard !chosen.isEmpty else { return }
+        let chosen = Self.stillDeletable(approved)
+        guard !chosen.isEmpty else {
+            status = "Nothing was deleted. These photos changed since the list was loaded, so load it again."
+            return
+        }
         busy = true
         defer { busy = false }
         do {

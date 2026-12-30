@@ -36,18 +36,22 @@ struct BySizeView: View {
     @EnvironmentObject var library: Library
     @State private var kind = Kind.all
     @State private var order = Order.size
+    @State private var list: [Photo] = []
 
-    var body: some View {
-        let list = library.photos
+    /// Sorted once for each change, not each time that a photo is tapped.
+    private func sort() {
+        list = library.photos
             .filter { kind == .all || ($0.asset.mediaType == .video) == (kind == .videos) }
             .sorted { a, b in
-                let x = a.asset.creationDate ?? .distantPast, y = b.asset.creationDate ?? .distantPast
                 switch order {
                 case .size: return a.size > b.size
-                case .newest: return x > y
-                case .oldest: return x < y
+                case .newest: return a.date > b.date
+                case .oldest: return a.date < b.date
                 }
             }
+    }
+
+    var body: some View {
         ScrollView {
             Picker("Show", selection: $kind) { ForEach(Kind.allCases, id: \.self) { Text($0.rawValue) } }
                 .pickerStyle(.segmented).padding(.horizontal)
@@ -63,6 +67,10 @@ struct BySizeView: View {
             }
         }
         .navigationTitle("All photos").navigationBarTitleDisplayMode(.inline)
+        .onAppear { sort() }
+        .onChange(of: kind) { sort() }
+        .onChange(of: order) { sort() }
+        .onChange(of: library.photos.count) { sort() }
         .safeAreaInset(edge: .bottom) { DeleteBar(chosen: library.markedToDelete) }
     }
 }
@@ -170,10 +178,14 @@ struct SwipeView: View {
         }
         .navigationTitle("Swipe").navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) { DeleteBar(chosen: library.markedToDelete) }
-        .onAppear {
-            queue = library.toSwipe
-            index = 0
-        }
+        .onAppear { start() }
+        // After a deletion, start again with what is left, so Undo can't bring back a deleted photo.
+        .onChange(of: library.photos.count) { start() }
+    }
+
+    private func start() {
+        queue = library.toSwipe
+        index = 0
     }
 
     private func decide(keep: Bool) {

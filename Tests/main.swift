@@ -35,5 +35,7 @@ check(copies.has(name: "img_1.png", size: 10), "a copied file is known")
 check(!copies.has(name: "IMG_1.PNG", size: 20) && !copies.has(name: "IMG_1.PNG", size: 0), "another size is not a copy")
 let near: (Int, Int) -> Bool = { $1 - $0 <= 1 }
 check(Similar.groups([1, 2, 3, 7, 9, 10], close: near) == [[1, 2, 3], [9, 10]], "look-alikes are grouped, singles are not")
+let within2: (Int, Int) -> Bool = { $1 - $0 <= 2 }
+check(Similar.groups([1, 2, 3, 4, 5], toFirst: true, close: within2) == [[1, 2, 3], [4, 5]], "a slow change is split into groups")
 check(Similar.groups([Int](), close: near).isEmpty, "no photos, no groups")
 print("All checks passed")
