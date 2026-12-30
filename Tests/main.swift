@@ -25,4 +25,8 @@ check(Albums.names(for: shopping, kept: false) == ["Not needed"], "junk goes onl
 check(Albums.names(for: meme, kept: false) == ["Memes and jokes"] && !Albums.isJunk(meme), "memes get an album and are not junk")
 check(Albums.names(for: list.items[2], kept: true) == ["Important", "Shopping"], "kept junk becomes Important")
 check(Albums.names(for: list.items[0], kept: false) == ["Unsure", "Chats"], "unsure keeps its type album")
+for type in ["people", "document_or_form", "receipt_or_payment"] {
+    let item = ListItem(name: "A.JPG", size: 1, type: type, importance: .notNeeded)
+    check(!Albums.isJunk(item) && !Albums.names(for: item, kept: false).contains("Not needed"), "\(type) is never junk")
+}
 print("All checks passed")

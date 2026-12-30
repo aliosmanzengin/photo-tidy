@@ -55,14 +55,19 @@ enum Albums {
         "meme_or_joke": "Memes and jokes", "crypto_or_finance": "Crypto and finance",
         "recipe_or_food": "Recipes", "fitness_or_health_stats": "Fitness",
         "language_learning": "Language learning",
+        "people": "People", "pet_or_animal": "Pets and animals",
+        "travel_or_place": "Travel and places", "nature": "Nature", "vehicle": "Cars and vehicles",
+        "event_or_concert": "Events and concerts",
     ]
 
-    /// Memes have their own album and are never offered for deletion.
-    static func isJunk(_ item: ListItem) -> Bool { item.importance == .notNeeded && item.type != "meme_or_joke" }
+    /// These are never offered for deletion, whatever the list says.
+    static let neverJunk: Set = ["meme_or_joke", "people", "document_or_form", "receipt_or_payment"]
+
+    static func isJunk(_ item: ListItem) -> Bool { item.importance == .notNeeded && !neverJunk.contains(item.type) }
 
     /// Album names for one photo. Type albums hold only photos worth keeping.
     static func names(for item: ListItem, kept: Bool) -> [String] {
-        if item.type == "meme_or_joke" && item.importance == .notNeeded { return [types[item.type]!] }
+        if item.importance == .notNeeded, neverJunk.contains(item.type), let album = types[item.type] { return [album] }
         if isJunk(item) && !kept { return [notNeeded] }
         let main = item.importance == .unsure && !kept ? unsure : important
         return [main] + (types[item.type].map { [$0] } ?? [])
