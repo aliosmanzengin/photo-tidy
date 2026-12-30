@@ -22,7 +22,12 @@ enum SelfTest {
         Fake(name: "FAKE_11.PNG", type: "shopping", importance: .notNeeded, onPC: true, wrongSize: false),
     ]
 
+    private static var started = false
+
     static func run(_ library: Library) async {
+        // The home screen calls this again each time that it comes back.
+        if started { return }
+        started = true
         var failed: [String] = []
         var similar = "not run"
         func check(_ ok: Bool, _ what: String) {
