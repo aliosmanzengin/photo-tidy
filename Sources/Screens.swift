@@ -32,15 +32,26 @@ struct NotNeededView: View {
 
 struct BySizeView: View {
     enum Kind: String, CaseIterable { case all = "All", photos = "Photos", videos = "Videos" }
+    enum Order: String, CaseIterable { case size = "Biggest", newest = "Newest", oldest = "Oldest" }
     @EnvironmentObject var library: Library
     @State private var kind = Kind.all
+    @State private var order = Order.size
 
     var body: some View {
         let list = library.photos
             .filter { kind == .all || ($0.asset.mediaType == .video) == (kind == .videos) }
-            .sorted { $0.size > $1.size }
+            .sorted { a, b in
+                let x = a.asset.creationDate ?? .distantPast, y = b.asset.creationDate ?? .distantPast
+                switch order {
+                case .size: return a.size > b.size
+                case .newest: return x > y
+                case .oldest: return x < y
+                }
+            }
         ScrollView {
             Picker("Show", selection: $kind) { ForEach(Kind.allCases, id: \.self) { Text($0.rawValue) } }
+                .pickerStyle(.segmented).padding(.horizontal)
+            Picker("Order", selection: $order) { ForEach(Order.allCases, id: \.self) { Text($0.rawValue) } }
                 .pickerStyle(.segmented).padding(.horizontal)
             Hint("\(list.count) items, \(fileSize(list.bytes)). Tap to mark for deletion.")
             LazyVGrid(columns: columns, spacing: 3) {
@@ -51,7 +62,7 @@ struct BySizeView: View {
                 }
             }
         }
-        .navigationTitle("Biggest first").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("All photos").navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) { DeleteBar(chosen: library.markedToDelete) }
     }
 }

@@ -40,7 +40,7 @@ struct HomeView: View {
                     NavigationLink("Not needed (\(library.notNeeded.count))") { NotNeededView() }
                     NavigationLink("Swipe through Unsure (\(library.toSwipe.count))") { SwipeView() }
                     NavigationLink("Similar photos") { SimilarView() }
-                    NavigationLink("Biggest first") { BySizeView() }
+                    NavigationLink("All photos by size or date") { BySizeView() }
                 }
                 .disabled(library.busy || library.photos.isEmpty)
                 Section {
