@@ -133,7 +133,12 @@ final class FlowTests: XCTestCase {
         app.buttons["Unlock"].tap()
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons.element(boundBy: 1)
         if allow.waitForExistence(timeout: 5) { print("UITEST question: \(allow.label)"); allow.tap() }
-        if !app.buttons["Swipe"].waitForExistence(timeout: 20) {
+        // The simulator sometimes reports a failed match. The app must then stay closed and let us try again.
+        for attempt in 1...4 where !app.buttons["Swipe"].waitForExistence(timeout: 8) {
+            print("UITEST Face ID attempt \(attempt): \(app.staticTexts.allElementsBoundByIndex.map(\.label))")
+            if app.buttons["Unlock"].exists { app.buttons["Unlock"].tap() }
+        }
+        if !app.buttons["Swipe"].waitForExistence(timeout: 8) {
             let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
             print("UITEST SPRINGBOARD \(system.staticTexts.allElementsBoundByIndex.map(\.label)) \(system.buttons.allElementsBoundByIndex.map(\.label))")
             print("UITEST APP \(app.staticTexts.allElementsBoundByIndex.map(\.label))")
