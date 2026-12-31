@@ -53,4 +53,8 @@ jobs:
           xcodebuild -project PhotoTidy.xcodeproj -scheme PhotoTidy -destination "id=$ID" -derivedDataPath t CODE_SIGN_IDENTITY=- build-for-testing -quiet
           xcrun simctl install "$ID" t/Build/Products/Debug-iphonesimulator/PhotoTidy.app
           xcrun simctl privacy "$ID" grant photos app.phototidy.personal
+          # Turn on Face ID in the simulator, and let it match while the test runs
+          xcrun simctl spawn "$ID" notifyutil -s com.apple.BiometricKit.enrollmentChanged 1
+          xcrun simctl spawn "$ID" notifyutil -p com.apple.BiometricKit.enrollmentChanged
+          (while sleep 2; do xcrun simctl spawn "$ID" notifyutil -p com.apple.BiometricKit_Sim.pearl.match; done) > /dev/null 2>&1 &
           xcodebuild -project PhotoTidy.xcodeproj -scheme PhotoTidy -destination "id=$ID" -derivedDataPath t test-without-building

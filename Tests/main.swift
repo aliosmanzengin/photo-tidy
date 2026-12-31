@@ -33,6 +33,15 @@ for type in ["people", "document_or_form", "receipt_or_payment"] {
 let copies = Copies(list.copied)
 check(copies.has(name: "img_1.png", size: 10), "a copied file is known")
 check(!copies.has(name: "IMG_1.PNG", size: 20) && !copies.has(name: "IMG_1.PNG", size: 0), "another size is not a copy")
+let old = try JSONDecoder().decode(ListItem.self, from: Data(#"{"name":"A.PNG","size":1,"type":"chat","importance":"unsure"}"#.utf8))
+check(old.about == nil && old.secret == nil, "a list without descriptions still loads")
+let new = try JSONDecoder().decode(ListItem.self, from: Data(#"{"name":"A.PNG","size":1,"type":"receipt_or_payment","importance":"important","about":"Café bill from Kraków","private":true}"#.utf8))
+check(new.secret == true && new.about == "Café bill from Kraków", "description and private mark are read")
+check(Albums.matches(new, "cafe BILL") && Albums.matches(new, "krakow receipt") && !Albums.matches(new, "cafe dog"), "search needs every word and ignores accents")
+var plain = new
+plain.secret = nil
+check(Matcher.careful([plain, new])?.secret == true && Matcher.careful([plain, plain])?.secret == nil && Matcher.careful([]) == nil, "one private label makes it private")
+check(["Shopping", "Not needed", "Chats", "Unsure", "Important"].sorted(by: Albums.order) == ["Important", "Unsure", "Not needed", "Chats", "Shopping"], "album order")
 let near: (Int, Int) -> Bool = { $1 - $0 <= 1 }
 check(Similar.groups([1, 2, 3, 7, 9, 10], close: near) == [[1, 2, 3], [9, 10]], "look-alikes are grouped, singles are not")
 let within2: (Int, Int) -> Bool = { $1 - $0 <= 2 }

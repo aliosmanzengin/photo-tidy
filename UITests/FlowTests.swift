@@ -14,6 +14,8 @@ final class FlowTests: XCTestCase {
 
         // Swipe: keep the only photo, then undo.
         app.swipeUp()
+        testAlbums(app)
+        testPrivate(app)
         app.buttons["Swipe through Unsure (1)"].tap()
         XCTAssertTrue(app.staticTexts["1 of 1"].waitForExistence(timeout: 5))
         app.buttons["Keep"].tap()
@@ -52,6 +54,58 @@ final class FlowTests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(app.buttons["Not needed (2)"].waitForExistence(timeout: 5), app.debugDescription)
         print("UITEST delete flow passed")
+    }
+
+    /// Albums, search, a real swipe with the finger, and the screen with the marked photos.
+    private func testAlbums(_ app: XCUIApplication) {
+        app.buttons["Albums"].tap()
+        let chats = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Chats'")).firstMatch
+        for _ in 0..<4 where !chats.isHittable { app.swipeUp() }
+        chats.tap()
+        app.buttons["Swipe"].tap()
+        XCTAssertTrue(app.staticTexts["Made-up picture number 4"].waitForExistence(timeout: 5), app.debugDescription)
+        let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.4))
+        middle.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.4)))
+        let review = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Review 1 marked'")).firstMatch
+        XCTAssertTrue(review.waitForExistence(timeout: 5), app.debugDescription)
+        review.tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Delete 1 ('")).firstMatch.waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["Undo last"].tap()
+        XCTAssertTrue(app.staticTexts["1 of 1"].waitForExistence(timeout: 5))
+        for _ in 0..<3 { app.navigationBars.buttons.firstMatch.tap() }
+
+        app.buttons["Search and swipe all photos"].tap()
+        let field = app.searchFields.firstMatch
+        if !field.waitForExistence(timeout: 3) { app.swipeDown() }
+        field.tap()
+        field.typeText("number 10")
+        let one = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '1 items'")).firstMatch
+        XCTAssertTrue(one.waitForExistence(timeout: 5), app.debugDescription)
+        // Leave the search, then the screen.
+        for name in ["Cancel", "Close", "close"] where app.buttons[name].exists { app.buttons[name].firstMatch.tap(); break }
+        app.navigationBars.buttons.firstMatch.tap()
+        print("UITEST albums and search passed")
+    }
+
+    /// Private shows nothing before Face ID. The test script answers Face ID on the simulator.
+    private func testPrivate(_ app: XCUIApplication) {
+        XCTAssertTrue(app.buttons["Private"].waitForExistence(timeout: 5), app.debugDescription)
+        app.buttons["Private"].tap()
+        XCTAssertTrue(app.buttons["Unlock"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Swipe"].exists, "Private is visible before it is unlocked")
+        app.buttons["Unlock"].tap()
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons.element(boundBy: 1)
+        if allow.waitForExistence(timeout: 5) { allow.tap() }
+        XCTAssertTrue(app.buttons["Swipe"].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '1 items'")).firstMatch.exists)
+        // Going to the home screen locks it again.
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        app.activate()
+        XCTAssertTrue(app.buttons["Unlock"].waitForExistence(timeout: 5), "Private stayed open")
+        app.navigationBars.buttons.firstMatch.tap()
+        print("UITEST private passed")
     }
 
     private func answerSystem(_ app: XCUIApplication, allow: Bool) {

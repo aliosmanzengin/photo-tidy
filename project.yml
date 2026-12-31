@@ -11,8 +11,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.phototidy.personal
-        MARKETING_VERSION: "1.1"
-        CURRENT_PROJECT_VERSION: "6"
+        MARKETING_VERSION: "1.2"
+        CURRENT_PROJECT_VERSION: "7"
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"
         GENERATE_INFOPLIST_FILE: YES
@@ -20,6 +20,7 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: Photo Tidy
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_NSPhotoLibraryUsageDescription: Photo Tidy puts your photos into albums and deletes only the ones you approve. Nothing leaves your iPhone.
+        INFOPLIST_KEY_NSFaceIDUsageDescription: Face ID opens the Private photos.
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
   PhotoTidyUITests:
     type: bundle.ui-testing

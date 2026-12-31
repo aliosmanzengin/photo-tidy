@@ -40,7 +40,7 @@ struct BySizeView: View {
 
     /// Sorted once for each change, not each time that a photo is tapped.
     private func sort() {
-        list = library.photos
+        list = library.visible
             .filter { kind == .all || ($0.asset.mediaType == .video) == (kind == .videos) }
             .sorted { a, b in
                 switch order {
@@ -71,7 +71,7 @@ struct BySizeView: View {
         .onChange(of: kind) { sort() }
         .onChange(of: order) { sort() }
         .onChange(of: library.photos.count) { sort() }
-        .safeAreaInset(edge: .bottom) { DeleteBar(chosen: library.markedToDelete) }
+        .safeAreaInset(edge: .bottom) { ReviewBar() }
     }
 }
 
@@ -101,7 +101,7 @@ struct SimilarView: View {
                     ProgressView("Comparing photos… keep the app open", value: progress).padding(.horizontal)
                     Button("Stop") { finder.stop() }.padding(.horizontal)
                 } else {
-                    Button(finder.searched ? "Search again" : "Find similar photos") { finder.search(library.photos, strictness) }
+                    Button(finder.searched ? "Search again" : "Find similar photos") { finder.search(library.visible, strictness) }
                         .buttonStyle(.bordered).padding(.horizontal)
                     Hint(finder.searched
                         ? "\(groups.count) groups. “Keep best” marks the others. Tap a photo to change it."
@@ -130,14 +130,24 @@ struct SimilarView: View {
             .padding(.vertical)
         }
         .navigationTitle("Similar photos").navigationBarTitleDisplayMode(.inline)
-        .safeAreaInset(edge: .bottom) { DeleteBar(chosen: library.markedToDelete) }
+        .safeAreaInset(edge: .bottom) { ReviewBar() }
     }
 }
 
+/// Right keeps, left marks for deletion. Works for any list of photos.
 struct SwipeView: View {
+    private struct Step { let photo: Photo; let wasKept: Bool; let wasMarked: Bool }
+
     @EnvironmentObject var library: Library
+    var title = "Swipe"
+    let photos: [Photo]
+    /// The photo that was tapped, or nil to begin with the first one that has no decision yet.
+    var first: String?
+    var secret = false
     @State private var queue: [Photo] = []
     @State private var index = 0
+    @State private var steps: [Step] = []
+    @State private var started = false
     @State private var offset = CGSize.zero
 
     var body: some View {
@@ -164,37 +174,57 @@ struct SwipeView: View {
                             withAnimation(.snappy) { offset = .zero }
                         })
                     .padding(.horizontal)
-                if let why = photo.whyNot { Text("Can only be kept: \(why)").font(.footnote).foregroundStyle(.secondary) }
+                VStack(spacing: 2) {
+                    if let about = photo.label?.about, !about.isEmpty { Text(about).font(.subheadline).multilineTextAlignment(.center) }
+                    Text("\(photo.date.formatted(date: .abbreviated, time: .omitted)), \(fileSize(photo.size))")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    if let why = photo.whyNot { Text("Can only be kept: \(why)").font(.footnote).foregroundStyle(.orange) }
+                }
+                .padding(.horizontal)
                 HStack {
                     Button("Delete", systemImage: "trash") { decide(keep: false) }.tint(.red).disabled(!photo.canDelete)
-                    Button("Undo", systemImage: "arrow.uturn.backward") { undo() }.disabled(index == 0)
+                    Button("Undo", systemImage: "arrow.uturn.backward") { undo() }.disabled(steps.isEmpty)
                     Button("Keep", systemImage: "checkmark") { decide(keep: true) }.tint(.green)
                 }
                 .buttonStyle(.bordered).padding(.top, 6)
             } else {
-                ContentUnavailableView("All done", systemImage: "checkmark.circle", description: Text("Tap Delete below to remove the ones you marked."))
-                if index > 0 { Button("Undo last", systemImage: "arrow.uturn.backward") { undo() } }
+                ContentUnavailableView("All done", systemImage: "checkmark.circle", description: Text("Look at the marked ones below before you delete them."))
+                if !steps.isEmpty { Button("Undo last", systemImage: "arrow.uturn.backward") { undo() } }
             }
         }
-        .navigationTitle("Swipe").navigationBarTitleDisplayMode(.inline)
-        .safeAreaInset(edge: .bottom) { DeleteBar(chosen: library.markedToDelete) }
-        .onAppear { start() }
-        // After a deletion, start again with what is left, so Undo can't bring back a deleted photo.
-        .onChange(of: library.photos.count) { start() }
-    }
-
-    private func start() {
-        queue = library.toSwipe
-        index = 0
+        .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge: .bottom) { ReviewBar(secret: secret) }
+        .modifier(PrivateGuard(on: secret))
+        .onAppear {
+            if started { return }
+            started = true
+            let undecided = photos.filter { !library.isDecided($0) }
+            if let first, let start = photos.firstIndex(where: { $0.id == first }) {
+                queue = [photos[start]] + photos[(start + 1)...].filter { !library.isDecided($0) }
+            } else {
+                // When every photo has a decision, show them all again.
+                queue = undecided.isEmpty ? photos : undecided
+            }
+        }
+        // After a deletion, Undo must not bring back a deleted photo, so go on with what is left.
+        .onChange(of: library.photos.count) {
+            let here = Set(library.photos.map(\.id))
+            queue = queue[min(index, queue.count)...].filter { here.contains($0.id) }
+            index = 0
+            steps = []
+        }
     }
 
     private func decide(keep: Bool) {
-        library.swipe(queue[index], keep: keep)
+        let photo = queue[index]
+        steps.append(Step(photo: photo, wasKept: library.kept.contains(photo.id), wasMarked: library.marked.contains(photo.id)))
+        library.swipe(photo, keep: keep)
         index += 1
     }
 
     private func undo() {
+        guard let last = steps.popLast() else { return }
         index -= 1
-        library.undoSwipe(queue[index])
+        library.undoSwipe(last.photo, wasKept: last.wasKept, wasMarked: last.wasMarked)
     }
 }

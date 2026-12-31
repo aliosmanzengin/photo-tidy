@@ -6,7 +6,7 @@ import UIKit
 /// It adds made-up pictures, writes a list as the PC would, and checks the results.
 @MainActor
 enum SelfTest {
-    private struct Fake { let name: String; let type: String; let importance: Importance?; let onPC: Bool; let wrongSize: Bool }
+    private struct Fake { let name: String; let type: String; let importance: Importance?; let onPC: Bool; let wrongSize: Bool; var secret = false }
 
     private static let fakes = [
         Fake(name: "FAKE_1.PNG", type: "document_or_form", importance: .important, onPC: true, wrongSize: false),
@@ -20,6 +20,7 @@ enum SelfTest {
         Fake(name: "FAKE_9.PNG", type: "", importance: nil, onPC: true, wrongSize: false),
         Fake(name: "FAKE_10.PNG", type: "people", importance: .notNeeded, onPC: true, wrongSize: false),
         Fake(name: "FAKE_11.PNG", type: "shopping", importance: .notNeeded, onPC: true, wrongSize: false),
+        Fake(name: "FAKE_12.PNG", type: "chat", importance: .unsure, onPC: true, wrongSize: false, secret: true),
     ]
 
     private static var started = false
@@ -65,10 +66,10 @@ enum SelfTest {
                 let name = i % 2 == 0 ? folderName ?? fake.name : fake.name
                 let size = real + (fake.wrongSize ? 1 : 0)
                 if fake.onPC { copied.append(CopiedFile(name: name, size: size)) }
-                if let importance = fake.importance { items.append(ListItem(name: name, size: size, type: fake.type, importance: importance)) }
+                if let importance = fake.importance { items.append(ListItem(name: name, size: size, type: fake.type, importance: importance, about: fake.secret ? "private" : "Made-up picture number \(i + 1)", secret: fake.secret)) }
             }
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("list.json")
-            try JSONEncoder().encode(PhotoList(version: 2, items: items, copied: copied)).write(to: url)
+            try JSONEncoder().encode(PhotoList(version: 3, items: items, copied: copied)).write(to: url)
             await library.load(url)
             print("SELFTEST status \(library.status)")
 
@@ -83,6 +84,13 @@ enum SelfTest {
             check(Set(library.junkToDelete.map(\.id)) == [ids[1], ids[2]], "only the two junk photos are offered for deletion")
             check(library.toSwipe.map(\.id) == [ids[3]], "one photo to swipe")
 
+            check(photo(12)?.isPrivate == true && !library.visible.contains { $0.id == ids[11] }, "the private photo is left out")
+            check(library.photos(in: .secret).map(\.id) == [ids[11]], "the private photo is in Private")
+            check(library.photos(in: .tidy("Documents")).map(\.id) == [ids[0]] && library.photos(in: .tidy("Chats")).map(\.id) == [ids[3]], "albums in the app")
+            check(library.tidyAlbums().prefix(3).map(\.title) == ["Important", "Unsure", "Not needed"], "albums in the app are in order")
+            check(photo(4)?.label?.about == "Made-up picture number 4", "the description is there")
+            check(!library.unlocked, "Private starts locked")
+
             await library.makeAlbums()
             check(library.status.hasPrefix("Albums are ready"), "albums: \(library.status)")
             await library.makeAlbums()
@@ -95,6 +103,16 @@ enum SelfTest {
             check(albums["Unsure"] == [ids[3]] && albums["Chats"] == [ids[3]], "Unsure and Chats")
             check(albums["Memes and jokes"] == [ids[4]] && albums["People"] == [ids[9]], "Memes and People")
 
+            check(!albums.values.joined().contains(ids[11]), "the private photo is in no album")
+            check(!library.phoneAlbums().contains { $0.title == "Documents" }, "our own albums are not listed twice")
+            library.swipe(photo(4)!, keep: false)
+            check(library.markedToDelete().map(\.id) == [ids[3]], "swiping left marks")
+            library.undoSwipe(photo(4)!, wasKept: false, wasMarked: false)
+            check(library.markedToDelete().isEmpty && library.toSwipe.map(\.id) == [ids[3]], "undo takes the mark away")
+            library.setMark(photo(12)!, true)
+            check(library.markedToDelete().isEmpty && library.markedToDelete(secret: true).map(\.id) == [ids[11]], "private marks stay in Private")
+            library.setMark(photo(12)!, false)
+
             library.toggleKeep(ids[2])
             await library.makeAlbums()
             check(contents()["Not needed"]?.contains(ids[2]) == false && contents()["Important"]?.contains(ids[2]) == true, "a kept photo moves to Important")
@@ -105,7 +123,7 @@ enum SelfTest {
             await library.delete([photo(8)!])
             check(photo(8) != nil && library.status.hasPrefix("Nothing was deleted"), "a new favourite is protected at the last moment")
             library.setMark(photo(7)!, true)
-            check(library.markedToDelete.isEmpty, "a protected photo can't be marked")
+            check(library.markedToDelete().isEmpty, "a protected photo can't be marked")
 
             let photos = library.photos
             let groups = await Task.detached { SimilarFinder.find(photos, limit: 0.4) { _ in } }.value
