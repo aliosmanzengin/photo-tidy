@@ -96,8 +96,13 @@ final class FlowTests: XCTestCase {
         XCTAssertFalse(app.buttons["Swipe"].exists, "Private is visible before it is unlocked")
         app.buttons["Unlock"].tap()
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons.element(boundBy: 1)
-        if allow.waitForExistence(timeout: 5) { allow.tap() }
-        XCTAssertTrue(app.buttons["Swipe"].waitForExistence(timeout: 20), app.debugDescription)
+        if allow.waitForExistence(timeout: 5) { print("UITEST question: \(allow.label)"); allow.tap() }
+        if !app.buttons["Swipe"].waitForExistence(timeout: 20) {
+            let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            print("UITEST SPRINGBOARD \(system.staticTexts.allElementsBoundByIndex.map(\.label)) \(system.buttons.allElementsBoundByIndex.map(\.label))")
+            print("UITEST APP \(app.staticTexts.allElementsBoundByIndex.map(\.label))")
+            XCTFail("Private did not open")
+        }
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '1 items'")).firstMatch.exists)
         // Going to the home screen locks it again.
         XCUIDevice.shared.press(.home)

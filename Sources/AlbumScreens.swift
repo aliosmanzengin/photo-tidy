@@ -11,7 +11,7 @@ struct PrivateGuard: ViewModifier {
             ContentUnavailableView {
                 Label("Private", systemImage: "lock.fill")
             } description: {
-                Text("Use Face ID or your passcode to open it.")
+                Text(library.lockNote)
             } actions: {
                 Button("Unlock") { Task { await library.unlock() } }.buttonStyle(.borderedProminent)
             }

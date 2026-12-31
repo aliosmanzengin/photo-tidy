@@ -53,6 +53,7 @@ final class Library: ObservableObject {
     @Published private(set) var freed: Int64
     /// The Private part is open. It closes when the app goes to the background or back to the first screen.
     @Published var unlocked = false
+    @Published private(set) var lockNote = "Use Face ID or your passcode to open it."
 
     private let store = UserDefaults.standard
 
@@ -345,8 +346,10 @@ final class Library: ObservableObject {
         let context = LAContext()
         do {
             unlocked = try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Open the Private photos")
+            lockNote = "Use Face ID or your passcode to open it."
         } catch {
             unlocked = false
+            lockNote = "It stayed closed: \(error.localizedDescription)"
         }
     }
 
