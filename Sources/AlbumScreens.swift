@@ -1,3 +1,4 @@
+import Photos
 import SwiftUI
 
 /// Covers private photos until Face ID (or the passcode) opens them, and in the app switcher.
@@ -49,7 +50,7 @@ struct AlbumsView: View {
     }
 }
 
-/// The photos of one album. Tap one to start swiping there, or search the descriptions.
+/// The photos of one album. Tap one to look through them, start swiping, or search the descriptions.
 struct AlbumView: View {
     @EnvironmentObject var library: Library
     let title: String
@@ -72,7 +73,7 @@ struct AlbumView: View {
             .padding(.horizontal)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 3)], spacing: 3) {
                 ForEach(shown) { photo in
-                    NavigationLink { SwipeView(title: title, photos: shown, first: photo.id, secret: secret) } label: {
+                    NavigationLink { BrowseView(title: title, photos: shown, first: photo.id, secret: secret) } label: {
                         Tile(photo: photo, badge: library.marked.contains(photo.id) ? .remove : library.kept.contains(photo.id) ? .keep : .none)
                             .aspectRatio(0.75, contentMode: .fit)
                     }
@@ -112,6 +113,94 @@ struct AlbumView: View {
     private func filter() {
         let words = search.trimmingCharacters(in: .whitespaces)
         shown = words.isEmpty ? photos : photos.filter { $0.label.map { Albums.matches($0, words) } ?? false }
+    }
+}
+
+/// Normal browsing, left and right with zoom. Nothing is marked or deleted here.
+struct BrowseView: View {
+    @EnvironmentObject var library: Library
+    let title: String
+    let photos: [Photo]
+    let first: String
+    var secret = false
+    @State private var pages: [Photo] = []
+    @State private var place: [String: Int] = [:]
+    @State private var current: String?
+    @State private var zoomed = false
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 0) {
+                    ForEach(pages) { photo in
+                        ZoomPicture(asset: photo.asset, zoomed: $zoomed).containerRelativeFrame([.horizontal, .vertical])
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollTargetBehavior(.paging)
+            .scrollPosition(id: $current)
+            .scrollDisabled(zoomed)
+            if let current, let index = place[current] {
+                let photo = pages[index]
+                if let about = photo.label?.about, !about.isEmpty { Text(about).font(.subheadline).multilineTextAlignment(.center).padding(.horizontal) }
+                Text("\(photo.date.formatted(date: .abbreviated, time: .shortened)), \(fileSize(photo.size))"
+                    + (library.marked.contains(photo.id) ? ", marked to delete" : library.kept.contains(photo.id) ? ", kept" : ""))
+                    .font(.footnote).foregroundStyle(.secondary)
+                NavigationLink { SwipeView(title: title, photos: pages, first: current, secret: secret) } label: { Label("Swipe from here", systemImage: "hand.draw") }
+                    .buttonStyle(.bordered).padding(.bottom)
+            }
+        }
+        .navigationTitle(current.flatMap { place[$0] }.map { "\($0 + 1) of \(pages.count)" } ?? title)
+        .navigationBarTitleDisplayMode(.inline)
+        .modifier(PrivateGuard(on: secret))
+        .onAppear { if pages.isEmpty { show(photos, at: first) } }
+        // After a deletion, go on with what is left.
+        .onChange(of: library.photos.count) {
+            let here = Set(library.photos.map(\.id))
+            let left = pages.filter { here.contains($0.id) }
+            show(left, at: current.flatMap { here.contains($0) ? $0 : nil } ?? left.first?.id)
+        }
+        .onChange(of: current) { zoomed = false }
+    }
+
+    private func show(_ list: [Photo], at id: String?) {
+        pages = list
+        place = Dictionary(uniqueKeysWithValues: list.enumerated().map { ($1.id, $0) })
+        current = id
+    }
+}
+
+/// Pinch or tap twice to zoom, and drag to move while zoomed.
+struct ZoomPicture: View {
+    let asset: PHAsset
+    @Binding var zoomed: Bool
+    @State private var scale: CGFloat = 1
+    @State private var start: CGFloat = 1
+    @State private var move = CGSize.zero
+    @State private var moved = CGSize.zero
+
+    var body: some View {
+        Picture(asset: asset, side: 2400, fit: true)
+            .scaleEffect(scale)
+            .offset(move)
+            .clipped()
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) { withAnimation(.snappy) { set(scale > 1 ? 1 : 2.5) } }
+            .gesture(MagnifyGesture()
+                .onChanged { scale = min(max(start * $0.magnification, 1), 6) }
+                .onEnded { _ in withAnimation(.snappy) { set(scale) } })
+            .simultaneousGesture(DragGesture()
+                .onChanged { move = CGSize(width: moved.width + $0.translation.width, height: moved.height + $0.translation.height) }
+                .onEnded { _ in moved = move }, isEnabled: scale > 1)
+            .onChange(of: zoomed) { if !zoomed && scale > 1 { set(1) } }
+    }
+
+    private func set(_ value: CGFloat) {
+        scale = value
+        start = value
+        if value <= 1 { move = .zero; moved = .zero }
+        zoomed = value > 1
     }
 }
 

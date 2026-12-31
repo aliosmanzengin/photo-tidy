@@ -11,11 +11,13 @@ struct Photo: Identifiable {
     let label: ListItem?
     let onPC: Bool
     let edited: Bool
+    /// The edited version has a copy on the PC as well, not only the original.
+    let editOnPC: Bool
 
     /// Why this photo can't be deleted here, or nil if it can. A burst counts as
     /// protected, because its other shots can't be compared with the PC.
     var whyNot: String? {
-        asset.isFavorite ? "favourite" : edited ? "edited" : asset.representsBurst ? "burst" : onPC ? nil : "not on PC"
+        asset.isFavorite ? "favourite" : edited && !editOnPC ? "edited" : asset.representsBurst ? "burst" : onPC ? nil : "not on PC"
     }
     var canDelete: Bool { whyNot == nil }
     var isPrivate: Bool { label?.secret == true }
@@ -56,6 +58,7 @@ final class Library: ObservableObject {
     @Published private(set) var lockNote = "Use Face ID or your passcode to open it."
 
     private let store = UserDefaults.standard
+    private var copies = Copies([])
 
     init() {
         kept = Set(store.stringArray(forKey: "keptPhotos") ?? [])
@@ -192,6 +195,7 @@ final class Library: ObservableObject {
                 try? FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
                 try? data.write(to: Self.saved, options: [.atomic, .completeFileProtection])
             }
+            copies = Copies(list.copied)
             status = "Reading your photos… this can take a minute."
             photos = await Task.detached(priority: .userInitiated) { Self.scan(list) }.value
             let onPC = photos.filter(\.onPC).count
@@ -215,9 +219,7 @@ final class Library: ObservableObject {
                 let resources = PHAssetResource.assetResources(for: asset)
                 guard let original = resources.first(where: { $0.type == .photo || $0.type == .video }) else { return }
                 let size = Self.size(of: original)
-                // The name in the camera folder is the one that the PC sees over the cable.
-                let folderName = asset.responds(to: Selector(("filename"))) ? asset.value(forKey: "filename") as? String : nil
-                let names = [folderName, original.originalFilename].compactMap { $0 }
+                let names = Self.names(of: asset, original)
                 // A Live Photo's clip and a RAW file must have a copy too.
                 let partsCopied = resources.filter { $0.type == .pairedVideo || $0.type == .alternatePhoto }.allSatisfy { part in
                     let ending = (part.originalFilename as NSString).pathExtension
@@ -229,10 +231,26 @@ final class Library: ObservableObject {
                     id: asset.localIdentifier, asset: asset, date: asset.creationDate ?? .distantPast, size: size,
                     label: Matcher.careful(names.compactMap { matcher.match(name: $0, size: size) }),
                     onPC: partsCopied && names.contains { copies.has(name: $0, size: size) },
-                    edited: resources.contains { $0.type == .adjustmentData }))
+                    edited: resources.contains { $0.type == .adjustmentData },
+                    editOnPC: Self.editIsCopied(resources, names, copies)))
             }
         }
         return result
+    }
+
+    /// True if every edited part (picture, video, or the clip of a Live Photo) has an exact copy.
+    nonisolated private static func editIsCopied(_ resources: [PHAssetResource], _ names: [String], _ copies: Copies) -> Bool {
+        let parts = resources.filter { [.fullSizePhoto, .fullSizeVideo, .fullSizePairedVideo].contains($0.type) }
+        return !parts.isEmpty && parts.allSatisfy { part in
+            let size = Self.size(of: part)
+            return names.contains { copies.hasEdit(of: $0, size: size) }
+        }
+    }
+
+    nonisolated private static func names(of asset: PHAsset, _ original: PHAssetResource) -> [String] {
+        // The name in the camera folder is the one that the PC sees over the cable.
+        let folderName = asset.responds(to: Selector(("filename"))) ? asset.value(forKey: "filename") as? String : nil
+        return [folderName, original.originalFilename].compactMap { $0 }
     }
 
     nonisolated static func size(of resource: PHAssetResource) -> Int64 {
@@ -375,12 +393,15 @@ final class Library: ObservableObject {
     // MARK: Delete
 
     /// Looks at each photo again, because it may have been edited or made a favourite since the scan.
-    private static func stillDeletable(_ approved: [Photo]) -> [Photo] {
+    private static func stillDeletable(_ approved: [Photo], _ copies: Copies) -> [Photo] {
         let candidates = approved.filter(\.canDelete)
         var safe = Set<String>()
         PHAsset.fetchAssets(withLocalIdentifiers: candidates.map(\.id), options: nil).enumerateObjects { asset, _, _ in
-            let edited = PHAssetResource.assetResources(for: asset).contains { $0.type == .adjustmentData }
-            if !asset.isFavorite && !asset.representsBurst && !edited { safe.insert(asset.localIdentifier) }
+            let resources = PHAssetResource.assetResources(for: asset)
+            guard let original = resources.first(where: { $0.type == .photo || $0.type == .video }) else { return }
+            let edited = resources.contains { $0.type == .adjustmentData }
+            let covered = !edited || editIsCopied(resources, names(of: asset, original), copies)
+            if !asset.isFavorite && !asset.representsBurst && covered { safe.insert(asset.localIdentifier) }
         }
         return candidates.filter { safe.contains($0.id) }
     }
@@ -388,7 +409,7 @@ final class Library: ObservableObject {
     /// The only place that deletes. It is called from a Delete button, iOS asks
     /// again, and the photos go to Recently Deleted.
     func delete(_ approved: [Photo]) async {
-        let chosen = Self.stillDeletable(approved)
+        let chosen = Self.stillDeletable(approved, copies)
         guard !chosen.isEmpty else {
             status = "Nothing was deleted. These photos changed since the list was loaded, so load it again."
             return

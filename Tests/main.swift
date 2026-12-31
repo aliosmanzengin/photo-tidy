@@ -42,6 +42,9 @@ var plain = new
 plain.secret = nil
 check(Matcher.careful([plain, new])?.secret == true && Matcher.careful([plain, plain])?.secret == nil && Matcher.careful([]) == nil, "one private label makes it private")
 check(["Shopping", "Not needed", "Chats", "Unsure", "Important"].sorted(by: Albums.order) == ["Important", "Unsure", "Not needed", "Chats", "Shopping"], "album order")
+let edits = Copies([CopiedFile(name: "IMG_E0042.HEIC", size: 77)])
+check(edits.hasEdit(of: "IMG_0042.PNG", size: 77) && edits.hasEdit(of: "img_0042.heic", size: 77), "an edited version is found")
+check(!edits.hasEdit(of: "IMG_0042.PNG", size: 78) && !edits.hasEdit(of: "IMG_0043.PNG", size: 77) && !edits.hasEdit(of: "IMG_0042.PNG", size: 0), "another edit is not a match")
 let near: (Int, Int) -> Bool = { $1 - $0 <= 1 }
 check(Similar.groups([1, 2, 3, 7, 9, 10], close: near) == [[1, 2, 3], [9, 10]], "look-alikes are grouped, singles are not")
 let within2: (Int, Int) -> Bool = { $1 - $0 <= 2 }

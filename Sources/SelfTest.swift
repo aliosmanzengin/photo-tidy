@@ -125,6 +125,17 @@ enum SelfTest {
             library.setMark(photo(7)!, true)
             check(library.markedToDelete().isEmpty, "a protected photo can't be marked")
 
+            // An edited photo is protected until the PC also has the edited version.
+            let nine = PHAsset.fetchAssets(withLocalIdentifiers: [ids[8]], options: nil).firstObject!
+            let editSize = try await makeEdit(nine)
+            await library.load(url)
+            check(photo(9)?.edited == true && photo(9)?.whyNot == "edited", "an edited photo is protected")
+            let folderNine = (nine.value(forKey: "filename") as! String).dropFirst(4).prefix { $0 != "." }
+            let more = copied + [CopiedFile(name: "IMG_E\(folderNine).JPG", size: editSize)]
+            try JSONEncoder().encode(PhotoList(version: 3, items: items, copied: more)).write(to: url)
+            await library.load(url)
+            check(photo(9)?.canDelete == true, "an edited photo with its edit on the PC can be deleted (\(editSize))")
+
             let photos = library.photos
             let groups = await Task.detached { SimilarFinder.find(photos, limit: 0.4) { _ in } }.value
             // The simulator may lack the image model, so this is only reported.
@@ -134,6 +145,19 @@ enum SelfTest {
         }
         library.status = (failed.isEmpty ? "SELFTEST PASSED" : "SELFTEST FAILED: \(failed.joined(separator: "; "))") + " | similar: \(similar)"
         print(library.status)
+    }
+
+    /// Edits a made-up photo the way that the Photos app does, and returns the size of the edited version.
+    private static func makeEdit(_ asset: PHAsset) async throws -> Int64 {
+        let input: PHContentEditingInput? = await withCheckedContinuation { done in
+            asset.requestContentEditingInput(with: nil) { input, _ in done.resume(returning: input) }
+        }
+        let output = PHContentEditingOutput(contentEditingInput: input!)
+        output.adjustmentData = PHAdjustmentData(formatIdentifier: "app.phototidy.test", formatVersion: "1", data: Data([1]))
+        try picture(8).jpegData(compressionQuality: 0.9)!.write(to: output.renderedContentURL)
+        try await PHPhotoLibrary.shared().performChanges { PHAssetChangeRequest(for: asset).contentEditingOutput = output }
+        let fresh = PHAsset.fetchAssets(withLocalIdentifiers: [asset.localIdentifier], options: nil).firstObject!
+        return PHAssetResource.assetResources(for: fresh).first { $0.type == .fullSizePhoto }.map(Library.size) ?? 0
     }
 
     private static func contents() -> [String: [String]] {

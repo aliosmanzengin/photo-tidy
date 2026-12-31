@@ -62,6 +62,11 @@ final class FlowTests: XCTestCase {
         let chats = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Chats'")).firstMatch
         for _ in 0..<4 where !chats.isHittable { app.swipeUp() }
         chats.tap()
+        // Normal browsing opens the photo and marks nothing.
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Photo, '")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["Swipe from here"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.navigationBars["1 of 1"].exists)
+        app.navigationBars.buttons.firstMatch.tap()
         app.buttons["Swipe"].tap()
         XCTAssertTrue(app.staticTexts["Made-up picture number 4"].waitForExistence(timeout: 5), app.debugDescription)
         let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.4))
@@ -82,6 +87,28 @@ final class FlowTests: XCTestCase {
         field.typeText("number 10")
         let one = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '1 items'")).firstMatch
         XCTAssertTrue(one.waitForExistence(timeout: 5), app.debugDescription)
+        // A protected photo can't be swiped away. Number 11 is a favourite.
+        field.typeText(XCUIKeyboardKey.delete.rawValue + "1")
+        sleep(1)
+        app.buttons["Swipe"].tap()
+        XCTAssertTrue(app.staticTexts["Protected: favourite"].waitForExistence(timeout: 5), app.debugDescription)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.4))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.4)))
+        sleep(1)
+        XCTAssertTrue(app.staticTexts["Protected: favourite"].exists && app.staticTexts["1 of 1"].exists, "a protected photo was swiped away")
+        app.navigationBars.buttons.firstMatch.tap()
+
+        // Browse all photos: one finger swipe goes to the next one.
+        for name in ["Cancel", "Close", "close"] where app.buttons[name].exists { app.buttons[name].firstMatch.tap(); break }
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Photo, '")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["Swipe from here"].waitForExistence(timeout: 5))
+        let before = app.navigationBars.firstMatch.identifier
+        app.swipeLeft()
+        sleep(1)
+        print("UITEST browse \(before) -> \(app.navigationBars.firstMatch.identifier)")
+        XCTAssertTrue(before.hasPrefix("1 of ") && app.navigationBars.firstMatch.identifier.hasPrefix("2 of "))
+        app.navigationBars.buttons.firstMatch.tap()
+
         // Leave the search, then the screen.
         for name in ["Cancel", "Close", "close"] where app.buttons[name].exists { app.buttons[name].firstMatch.tap(); break }
         app.navigationBars.buttons.firstMatch.tap()

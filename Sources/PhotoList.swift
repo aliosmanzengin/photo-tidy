@@ -40,6 +40,13 @@ struct Copies {
     init(_ files: [CopiedFile]) { for f in files { keys.insert(Self.key(f.name, f.size)) } }
     private static func key(_ name: String, _ size: Int64) -> String { "\(name.uppercased())|\(size)" }
     func has(name: String, size: Int64) -> Bool { size > 0 && keys.contains(Self.key(name, size)) }
+
+    /// Over the cable, the edited version of IMG_1234 is a second file called IMG_E1234.
+    func hasEdit(of name: String, size: Int64) -> Bool {
+        let base = (name as NSString).deletingPathExtension.uppercased()
+        guard base.hasPrefix("IMG_"), !base.hasPrefix("IMG_E") else { return false }
+        return ["JPG", "HEIC", "PNG", "MOV", "MP4"].contains { has(name: "IMG_E\(base.dropFirst(4)).\($0)", size: size) }
+    }
 }
 
 /// Splits photos, given in order of time, into runs of look-alikes.

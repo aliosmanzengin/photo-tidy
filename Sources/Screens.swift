@@ -160,9 +160,10 @@ struct SwipeView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 16))
                     .overlay {
                         if abs(offset.width) > 30 {
+                            let keep = offset.width > 0
                             RoundedRectangle(cornerRadius: 16)
-                                .fill((offset.width > 0 ? Color.green : .red).opacity(0.3))
-                                .overlay { Text(offset.width > 0 ? "KEEP" : "DELETE").font(.largeTitle.bold()).foregroundStyle(.white) }
+                                .fill((keep ? Color.green : photo.canDelete ? .red : .gray).opacity(0.4))
+                                .overlay { Text(keep ? "KEEP" : photo.canDelete ? "DELETE" : "PROTECTED").font(.largeTitle.bold()).foregroundStyle(.white) }
                         }
                     }
                     .offset(x: offset.width)
@@ -170,7 +171,9 @@ struct SwipeView: View {
                     .gesture(DragGesture()
                         .onChanged { offset = $0.translation }
                         .onEnded { drag in
-                            if abs(drag.translation.width) > 110 { decide(keep: drag.translation.width > 0) }
+                            // A protected photo can't go left. It stays on the screen.
+                            let keep = drag.translation.width > 0
+                            if abs(drag.translation.width) > 110 && (keep || photo.canDelete) { decide(keep: keep) }
                             withAnimation(.snappy) { offset = .zero }
                         })
                     .padding(.horizontal)
@@ -178,7 +181,7 @@ struct SwipeView: View {
                     if let about = photo.label?.about, !about.isEmpty { Text(about).font(.subheadline).multilineTextAlignment(.center) }
                     Text("\(photo.date.formatted(date: .abbreviated, time: .omitted)), \(fileSize(photo.size))")
                         .font(.footnote).foregroundStyle(.secondary)
-                    if let why = photo.whyNot { Text("Can only be kept: \(why)").font(.footnote).foregroundStyle(.orange) }
+                    if let why = photo.whyNot { Text(why == "edited" ? "Protected: your edit is not on the PC" : "Protected: \(why)").font(.footnote).foregroundStyle(.orange) }
                 }
                 .padding(.horizontal)
                 HStack {
