@@ -66,9 +66,18 @@ final class FlowTests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Photo, '")).firstMatch.tap()
         XCTAssertTrue(app.buttons["Swipe from here"].waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(app.navigationBars["1 of 1"].exists)
+        // One tap shows only the picture, another brings the rest back.
+        app.images["Picture"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Swipe from here"].waitForNonExistence(timeout: 5), app.debugDescription)
+        app.images["Picture"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Swipe from here"].waitForExistence(timeout: 5), app.debugDescription)
         app.navigationBars.buttons.firstMatch.tap()
         app.buttons["Swipe"].tap()
         XCTAssertTrue(app.staticTexts["Made-up picture number 4"].waitForExistence(timeout: 5), app.debugDescription)
+        app.buttons["Open full screen"].tap()
+        XCTAssertTrue(app.buttons["Close full screen"].waitForExistence(timeout: 5), app.debugDescription)
+        app.buttons["Close full screen"].tap()
+        XCTAssertTrue(app.buttons["Close full screen"].waitForNonExistence(timeout: 5))
         let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.4))
         middle.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.4)))
         let review = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Review 1 marked'")).firstMatch

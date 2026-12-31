@@ -149,6 +149,7 @@ struct SwipeView: View {
     @State private var steps: [Step] = []
     @State private var started = false
     @State private var offset = CGSize.zero
+    @State private var opened: Photo?
 
     var body: some View {
         VStack {
@@ -168,6 +169,10 @@ struct SwipeView: View {
                     }
                     .offset(x: offset.width)
                     .rotationEffect(.degrees(Double(offset.width) / 30))
+                    .onTapGesture { opened = photo }
+                    .accessibilityElement()
+                    .accessibilityLabel("Open full screen")
+                    .accessibilityAddTraits(.isButton)
                     .gesture(DragGesture()
                         .onChanged { offset = $0.translation }
                         .onEnded { drag in
@@ -196,6 +201,7 @@ struct SwipeView: View {
             }
         }
         .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+        .fullScreenCover(item: $opened) { FullScreen(photo: $0) }
         .safeAreaInset(edge: .bottom) { ReviewBar(secret: secret) }
         .modifier(PrivateGuard(on: secret))
         .onAppear {

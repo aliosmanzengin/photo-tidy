@@ -127,13 +127,19 @@ struct BrowseView: View {
     @State private var place: [String: Int] = [:]
     @State private var current: String?
     @State private var zoomed = false
+    /// Only the picture on black. One tap turns it on and off.
+    @State private var full = false
 
     var body: some View {
         VStack(spacing: 8) {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 0) {
                     ForEach(pages) { photo in
-                        ZoomPicture(asset: photo.asset, zoomed: $zoomed).containerRelativeFrame([.horizontal, .vertical])
+                        ZoomPicture(asset: photo.asset, zoomed: $zoomed) { withAnimation { full.toggle() } }
+                            .containerRelativeFrame([.horizontal, .vertical])
+                            .accessibilityElement()
+                            .accessibilityLabel("Picture")
+                            .accessibilityAddTraits(.isImage)
                     }
                 }
                 .scrollTargetLayout()
@@ -141,7 +147,7 @@ struct BrowseView: View {
             .scrollTargetBehavior(.paging)
             .scrollPosition(id: $current)
             .scrollDisabled(zoomed)
-            if let current, let index = place[current] {
+            if !full, let current, let index = place[current] {
                 let photo = pages[index]
                 if let about = photo.label?.about, !about.isEmpty { Text(about).font(.subheadline).multilineTextAlignment(.center).padding(.horizontal) }
                 Text("\(photo.date.formatted(date: .abbreviated, time: .shortened)), \(fileSize(photo.size))"
@@ -153,6 +159,10 @@ struct BrowseView: View {
         }
         .navigationTitle(current.flatMap { place[$0] }.map { "\($0 + 1) of \(pages.count)" } ?? title)
         .navigationBarTitleDisplayMode(.inline)
+        .background { if full { Color.black } }
+        .ignoresSafeArea(edges: full ? .all : [])
+        .toolbarVisibility(full ? .hidden : .visible, for: .navigationBar)
+        .statusBarHidden(full)
         .modifier(PrivateGuard(on: secret))
         .onAppear { if pages.isEmpty { show(photos, at: first) } }
         // After a deletion, go on with what is left.
@@ -171,22 +181,43 @@ struct BrowseView: View {
     }
 }
 
+/// One picture on the whole screen. Tap it to close.
+struct FullScreen: View {
+    @Environment(\.dismiss) private var dismiss
+    let photo: Photo
+    @State private var zoomed = false
+
+    var body: some View {
+        ZoomPicture(asset: photo.asset, zoomed: $zoomed) { dismiss() }
+            .ignoresSafeArea()
+            .background(Color.black.ignoresSafeArea())
+            .statusBarHidden()
+            .overlay(alignment: .topTrailing) {
+                Button("Close full screen", systemImage: "xmark.circle.fill") { dismiss() }
+                    .labelStyle(.iconOnly).font(.title).foregroundStyle(.white, .black.opacity(0.5)).padding()
+            }
+            .modifier(PrivateGuard(on: photo.isPrivate))
+    }
+}
+
 /// Pinch or tap twice to zoom, and drag to move while zoomed.
 struct ZoomPicture: View {
     let asset: PHAsset
     @Binding var zoomed: Bool
+    let onTap: () -> Void
     @State private var scale: CGFloat = 1
     @State private var start: CGFloat = 1
     @State private var move = CGSize.zero
     @State private var moved = CGSize.zero
 
     var body: some View {
-        Picture(asset: asset, side: 2400, fit: true)
+        Picture(asset: asset, side: 2400, fit: true, background: .clear)
             .scaleEffect(scale)
             .offset(move)
             .clipped()
             .contentShape(Rectangle())
             .onTapGesture(count: 2) { withAnimation(.snappy) { set(scale > 1 ? 1 : 2.5) } }
+            .onTapGesture { onTap() }
             .gesture(MagnifyGesture()
                 .onChanged { scale = min(max(start * $0.magnification, 1), 6) }
                 .onEnded { _ in withAnimation(.snappy) { set(scale) } })

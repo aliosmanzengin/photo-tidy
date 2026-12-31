@@ -30,6 +30,7 @@ struct Tile: View {
     let photo: Photo
     var badge = Badge.none
     var best = false
+    @State private var opened = false
 
     var body: some View {
         Color.clear
@@ -46,9 +47,10 @@ struct Tile: View {
             .overlay(alignment: .bottomLeading) { note(photo.whyNot ?? fileSize(photo.size)) }
             .contentShape(Rectangle())
             .contextMenu {
-                // A menu needs at least one entry, or the larger preview does not open.
+                Button("Open full screen", systemImage: "arrow.up.left.and.arrow.down.right") { opened = true }
                 Button("\(photo.date.formatted(date: .abbreviated, time: .shortened)), \(fileSize(photo.size))") {}
             } preview: { Picture(asset: photo.asset, side: 1400, fit: true).frame(width: 330, height: 600) }
+            .fullScreenCover(isPresented: $opened) { FullScreen(photo: photo) }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(photo.asset.mediaType == .video ? "Video" : "Photo"), \(fileSize(photo.size))"
                 + (badge == .keep ? ", keep" : badge == .remove ? ", marked to delete" : ""))
@@ -66,12 +68,13 @@ struct Picture: View {
     let asset: PHAsset
     let side: CGFloat
     var fit = false
+    var background = Color(.secondarySystemBackground)
     @State private var image: UIImage?
     @State private var request: PHImageRequestID?
 
     var body: some View {
         ZStack {
-            Color(.secondarySystemBackground)
+            background
             if let image { Image(uiImage: image).resizable().aspectRatio(contentMode: fit ? .fit : .fill) }
         }
         .onAppear {
